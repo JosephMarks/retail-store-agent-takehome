@@ -22,7 +22,9 @@ are superb at the first and unreliable at the second, so the boundary between
 them is the tool layer: the model never sees a price it has to do math on and
 never mutates state except through validated, transactional operations. The 125
 test prompts can phrase things however they like; the numbers come out of the
-same code paths every time.
+same code paths every time. The interface is intentionally agent-first and
+UI-light: the durable product surface is the tool/action layer the model can
+operate safely, not a set of screens.
 
 Three consequences of that split:
 
