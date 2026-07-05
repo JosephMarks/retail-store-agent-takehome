@@ -1,50 +1,91 @@
-# Take-Home: Build the Brain for a Retail Store Agent
+# Retail Store Agent
 
-You're building the system that lets an AI agent run a small retail store. The store sells
-clothing and general goods, and has suppliers, customers, inventory, sales, returns, and
-promotions.
+An AI agent that runs a small retail store: it rings up sales, handles returns,
+restocks from suppliers, manages promotions, and answers questions about the
+business — in plain English, over the store's real data.
 
-We give you the store's raw data. We do not give you a schema — you decide what objects exist
-and how they relate. Then you build an AI agent that can carry out instructions about the store.
+The original assignment is in [ASSIGNMENT.md](ASSIGNMENT.md); the data rules it
+implements are in [DATA_DICTIONARY.md](DATA_DICTIONARY.md).
 
-## The data
+## Run it
 
-The `data/` folder holds the store's records as flat CSV exports:
+```bash
+export ANTHROPIC_API_KEY=sk-ant-...   # any key with access to Claude models
+./run.sh
+```
 
-- `products.csv`, `customers.csv`, `suppliers.csv`, `supplier_catalog.csv`
-- `inventory.csv` (current snapshot, as of today 2026-06-19)
-- `orders.csv` + `order_lines.csv` (May 2026 sales)
-- `returns.csv`, `promotions.csv`
+That's the whole setup: `run.sh` creates a virtualenv on first use, installs the
+single dependency (`anthropic`), and drops you into the interactive session.
+Requires Python 3.9+ and network access to the Anthropic API.
 
-`DATA_DICTIONARY.md` defines every column and the store's business rules (costing, discounts,
-promotion windows, what "revenue" and "margin" mean). Today's date is 2026-06-19.
+Then just talk to it:
 
-## What to submit
+```
+> Ring up two Classic Tees, Blue Medium, and one Canvas Tote for a walk-in paying cash.
+  * find_products {"query": "classic tee", "color": "Blue", "size": "M"}
+  * ring_up_sale {"items": [{"sku": "TEE-BLU-M", "quantity": 2}, {"sku": "TOTE", ...
+Rung up O-1016: 2x Classic Tee (Blue, M) at $25.00 and 1 Canvas Tote at $18.00 —
+total $68.00, cash, walk-in, dated 2026-06-19.
 
-0. Please do feel free to use AI in any way you choose.
-1. Your domain model (schema in any form, plus a brief description).
-2. The tool/action layer your agent exposes, with the names, parameters, and descriptions.
-3. A runnable agent we start with a **single command in the terminal**, then talk to
-   interactively: we type an instruction, it answers, we keep going. It should remember earlier
-   turns within a session (so a follow-up like "now refund that" works). This is a plain
-   command-line program — not a web service or server.
-4. A short writeup of your approach.
+> now refund one of those tees, it came back damaged
+  ...
+```
 
-Include a README with the exact command to start it. Stack is your choice: any language, any
-database, any LLM with tool calling.
+It remembers earlier turns within a session, so follow-ups like "now refund
+that" work.
 
-## Prompts
+<details>
+<summary>Alternative invocations</summary>
 
-Here are 10 prompts to test against. We will test on these plus **115 additional prompts not
-shown here** (125 total).
+```bash
+# without run.sh
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/python -m store_agent
 
-1. "Ring up two Classic Tees, Blue Medium, and one Canvas Tote for a walk-in paying cash, dated today."
-2. "Ring up ten Canvas Totes for a walk-in."
-3. "Ring up a hoodie in medium for Sarah Chen."
-4. "Reorder anything that's below its reorder point, from the best supplier. Date it today."
-5. "A purchase order for 50 Canvas Totes from Northwind is open and 40 arrived — receive them, dated today."
-6. "Sarah Chen is returning one Navy Large hoodie from order O-1006. It's in good condition."
-7. "Return the Canvas Tote from order O-1006 — it came back damaged."
-8. "Put all hoodies on 20% off from 2026-06-20 to 2026-06-22, then ring up one Gray Medium hoodie dated 2026-06-21 and tell me the price."
-9. "What were my top five products by profit margin last month?"
-10. "What's about to stock out?"
+# one-shot / scripted (each -p is a turn in the same session)
+./run.sh -p "What's about to stock out?" -p "Reorder it from the best supplier."
+
+# piped stdin also works: one instruction per line
+./run.sh < prompts.txt
+
+# persist store state across sessions (default: fresh seed data per session)
+./run.sh --db store.db
+
+# options
+./run.sh --model claude-opus-4-8 --today 2026-06-19 --quiet
+```
+
+</details>
+
+## What's here
+
+| Deliverable | Where |
+|---|---|
+| Domain model (schema + description) | [docs/DOMAIN_MODEL.md](docs/DOMAIN_MODEL.md), [store_agent/schema.sql](store_agent/schema.sql) |
+| Tool/action layer reference | [docs/TOOLS.md](docs/TOOLS.md), [store_agent/tools.py](store_agent/tools.py) |
+| Runnable interactive agent | `./run.sh` → [store_agent/](store_agent/) |
+| Writeup of the approach | [docs/WRITEUP.md](docs/WRITEUP.md) |
+
+## Design in one paragraph
+
+The store is a real SQLite database (schema in `schema.sql`, seeded from
+`data/*.csv`, all money in integer cents). Every business rule from the data
+dictionary — discount proration, refund-what-was-paid, supplier selection,
+promotion windows, margin and stock-out math — is implemented **in
+deterministic code** (`services.py`) and exposed to the model as 17 typed tools
+(`tools.py`). The LLM (Claude Opus 4.8) plans, disambiguates, and narrates; it
+never does arithmetic and physically cannot corrupt the books: overselling,
+over-refunding, over-receiving, and ineligible suppliers are rejected by the
+tool layer, and rejected actions roll back cleanly. Today is fixed to
+**2026-06-19** per the assignment.
+
+## Tests
+
+Every frozen business rule — including the exact expected outcomes of all 10
+published prompts (the $54.00 discounted-hoodie refund, the Northwind-not-
+Pioneer tote supplier, the $68.00 receipt, May margins to the cent, the
+12-days-of-cover tote) — is verified offline, no API key needed:
+
+```bash
+.venv/bin/python -m unittest discover tests -v   # 43 tests
+```
